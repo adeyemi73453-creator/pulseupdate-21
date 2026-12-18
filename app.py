@@ -29,6 +29,22 @@ app = Flask(__name__)
 # DB initialised here — Gunicorn doesn't run __main__
 init_db()
 
+# ── Single persistent event loop for all Telethon operations ─────────────────
+# Flask is sync; Telethon is async. We run one dedicated event loop in a
+# background thread and submit coroutines to it with run_coro().
+_loop = asyncio.new_event_loop()
+
+def _start_loop(loop):
+    asyncio.set_event_loop(loop)
+    loop.run_forever()
+
+threading.Thread(target=_start_loop, args=(_loop,), daemon=True).start()
+
+def run_coro(coro):
+    """Run a coroutine on the persistent loop and block until it completes."""
+    future = asyncio.run_coroutine_threadsafe(coro, _loop)
+    return future.result(timeout=120)
+
 # ── Thread safety ─────────────────────────────────────────────────────────────
 _send_lock = threading.Lock()
 
@@ -173,7 +189,10 @@ async def run_sender(targets: list[str], message: str, session: str,
 
 def start_sender_thread(targets, message, session, account_id, account_name, delay):
     def run():
-        asyncio.run(run_sender(targets, message, session, account_id, account_name, delay))
+        asyncio.run_coroutine_threadsafe(
+            run_sender(targets, message, session, account_id, account_name, delay),
+            _loop
+        ).result()
     threading.Thread(target=run, daemon=True).start()
 
 
@@ -436,7 +455,7 @@ def check_account(acc_id):
             await client.disconnect()
 
     try:
-        me = asyncio.run(do_check())
+        me = run_coro(do_check())
         return jsonify({"status": "ok", "name": me.first_name, "phone": me.phone})
     except Exception as e:
         return jsonify({"status": "invalid", "error": str(e)}), 200
@@ -496,7 +515,7 @@ def send_code():
             raise
 
     try:
-        asyncio.run(do_send())
+        run_coro(do_send())
         return jsonify({"status": "code_sent"})
     except Exception as e:
         return jsonify({"error": str(e)}), 400
@@ -521,7 +540,7 @@ def verify_code():
         return session_str, me
 
     try:
-        session_str, me = asyncio.run(do_verify())
+        session_str, me = run_coro(do_verify())
         display_name    = name or me.first_name
         phone_num       = str(me.phone or phone)
         data            = load_accounts()
@@ -556,7 +575,7 @@ def verify_2fa():
         return session_str, me
 
     try:
-        session_str, me = asyncio.run(do_2fa())
+        session_str, me = run_coro(do_2fa())
         display_name    = name or me.first_name
         phone_num       = str(me.phone or phone)
         data            = load_accounts()
