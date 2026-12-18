@@ -324,6 +324,15 @@
           <button class="btn-primary" id="add-sess-btn" onclick="addSession()">Add Account</button>
           <div class="msg" id="msg-session"></div>
         </div>
+
+        <!-- Debug panel (always visible) -->
+        <div id="debug-panel" style="margin-top:16px;background:#0a0a14;border:1px solid #2a2a45;border-radius:9px;padding:12px;display:none">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+            <span style="font-size:.7rem;font-weight:700;color:#5a5a7a;text-transform:uppercase;letter-spacing:.08em">Debug Log</span>
+            <button onclick="document.getElementById('debug-log').textContent=''" style="font-size:.7rem;color:#5a5a7a;background:none;border:none;cursor:pointer">Clear</button>
+          </div>
+          <div id="debug-log" style="font-family:monospace;font-size:.75rem;color:#9898b8;white-space:pre-wrap;max-height:160px;overflow-y:auto;line-height:1.6"></div>
+        </div>
       </div>
 
       <!-- Step 2a: OTP -->
@@ -355,6 +364,14 @@
   </div>
 
   <script>
+    function dbg(msg) {
+      const panel = document.getElementById("debug-panel");
+      const log   = document.getElementById("debug-log");
+      panel.style.display = "block";
+      log.textContent += "[" + new Date().toLocaleTimeString() + "] " + msg + "\n";
+      log.scrollTop = log.scrollHeight;
+    }
+
     function switchTab(tab) {
       document.getElementById("tab-phone").style.display    = tab === "phone"   ? "block" : "none";
       document.getElementById("tab-session").style.display  = tab === "session" ? "block" : "none";
@@ -369,11 +386,21 @@
       hideMsg("msg-session");
       if (!session) { showMsg("msg-session", "Paste your session string.", "error"); return; }
       btn.disabled = true; btn.textContent = "Verifying…";
-      const res  = await fetch("/accounts/add-session", {
-        method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ session, name })
-      });
-      const data = await res.json();
+      dbg("Sending session string to /accounts/add-session ...");
+      let res, data;
+      try {
+        res  = await fetch("/accounts/add-session", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ session, name })
+        });
+        data = await res.json();
+        dbg("Response status: " + res.status);
+        dbg("Response body: " + JSON.stringify(data));
+      } catch(err) {
+        dbg("Network error: " + err.message);
+        showMsg("msg-session", "Network error: " + err.message, "error");
+        btn.disabled = false; btn.textContent = "Add Account"; return;
+      }
       btn.disabled = false; btn.textContent = "Add Account";
       if (!res.ok) { showMsg("msg-session", data.error, "error"); return; }
       showMsg("msg-session", `✅ "${data.name}" added!`, "success");
@@ -427,8 +454,10 @@
 
       // Poll until ready or error
       showMsg("msg-phone", "⏳ Connecting to Telegram…", "success");
+      dbg("Polling /accounts/login-status ...");
       const poll = setInterval(async () => {
         const s = await fetch("/accounts/login-status").then(r => r.json());
+        dbg("Status: " + s.state + (s.error ? " | Error: " + s.error : ""));
         if (s.state === "ready") {
           clearInterval(poll);
           btn.disabled = false; btn.textContent = "Send Code";
