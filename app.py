@@ -25,13 +25,9 @@ API_HASH = os.getenv("API_HASH", "")
 DAILY_WARN_LIMIT = 150
 
 app = Flask(__name__)
-
-# DB initialised here — Gunicorn doesn't run __main__
 init_db()
 
 # ── Single persistent event loop for all Telethon operations ─────────────────
-# Flask is sync; Telethon is async. We run one dedicated event loop in a
-# background thread and submit coroutines to it with run_coro().
 _loop = asyncio.new_event_loop()
 
 def _start_loop(loop):
@@ -40,52 +36,35 @@ def _start_loop(loop):
 
 threading.Thread(target=_start_loop, args=(_loop,), daemon=True).start()
 
-def run_coro(coro):
-    """Run a coroutine on the persistent loop and block until it completes."""
-    future = asyncio.run_coroutine_threadsafe(coro, _loop)
-    return future.result(timeout=120)
-
+def run_coro(coro, timeout=60):
+    """Submit a coroutine to the persistent loop and block until done."""
+    return asyncio.run_coroutine_threadsafe(coro, _loop).result(timeout=timeout)
 
 def make_client(session_str="") -> TelegramClient:
-    """Create a Telethon client with settings optimised for hosted environments."""
     return TelegramClient(
-        StringSession(session_str),
-        API_ID,
-        API_HASH,
-        connection_retries=3,
-        retry_delay=2,
-        timeout=30,
+        StringSession(session_str), API_ID, API_HASH,
+        connection_retries=3, retry_delay=2, timeout=30,
     )
 
 # ── Thread safety ─────────────────────────────────────────────────────────────
 _send_lock = threading.Lock()
 
-# ── In-memory login state ─────────────────────────────────────────────────────
+# ── Pending login state ───────────────────────────────────────────────────────
 pending_login = {"client": None, "phone": None, "phone_code_hash": None}
+login_status  = {"state": "idle", "error": None}
 
 # ── Send job state ────────────────────────────────────────────────────────────
-job = {
-    "running":   False,
-    "log":       [],
-    "done":      False,
-    "total":     0,
-    "current":   0,
-    "stop_flag": False,
-}
+job = {"running": False, "log": [], "done": False, "total": 0, "current": 0, "stop_flag": False}
 
-# ── In-memory accounts store (synced to env var on Render) ───────────────────
-# We keep accounts in memory and persist them to a local file when available.
-# On Render, the initial value is loaded from the ACCOUNTS_JSON env var.
-_accounts_cache: dict | None = None
-_ACCOUNTS_FILE = os.path.join(os.getenv("DATA_DIR", "."), "accounts.json")
+# ── Accounts store ────────────────────────────────────────────────────────────
+_accounts_cache = None
+_ACCOUNTS_FILE  = os.path.join(os.getenv("DATA_DIR", "."), "accounts.json")
 
 
 def load_accounts() -> dict:
     global _accounts_cache
     if _accounts_cache is not None:
         return _accounts_cache
-
-    # Try local file first
     if os.path.exists(_ACCOUNTS_FILE):
         try:
             with open(_ACCOUNTS_FILE, encoding="utf-8") as f:
@@ -93,8 +72,6 @@ def load_accounts() -> dict:
                 return _accounts_cache
         except Exception:
             pass
-
-    # Fall back to environment variable (Render deployment)
     env_val = os.getenv("ACCOUNTS_JSON", "")
     if env_val:
         try:
@@ -102,7 +79,6 @@ def load_accounts() -> dict:
             return _accounts_cache
         except Exception:
             pass
-
     _accounts_cache = {"active": None, "accounts": []}
     return _accounts_cache
 
@@ -110,29 +86,23 @@ def load_accounts() -> dict:
 def save_accounts(data: dict):
     global _accounts_cache
     _accounts_cache = data
-    # Try to write to local file (works locally and on paid Render with disk)
     try:
-        os.makedirs(os.path.dirname(_ACCOUNTS_FILE), exist_ok=True)
         with open(_ACCOUNTS_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
     except Exception:
         pass
-    # Print the JSON so it's visible in Render logs — copy it to ACCOUNTS_JSON env var
     print("ACCOUNTS_JSON=" + json.dumps(data, separators=(",", ":")), flush=True)
 
 
 def get_active_account():
-    data      = load_accounts()
-    active_id = data.get("active")
-    if not active_id:
-        return None
-    return next((a for a in data["accounts"] if a["id"] == active_id), None)
+    data = load_accounts()
+    aid  = data.get("active")
+    return next((a for a in data["accounts"] if a["id"] == aid), None) if aid else None
 
 
 # ── Core sender ───────────────────────────────────────────────────────────────
 
-async def run_sender(targets: list[str], message: str, session: str,
-                     account_id: str, account_name: str, delay: int):
+async def run_sender(targets, message, session, account_id, account_name, delay):
     global job
     job.update(running=True, done=False, log=[], total=len(targets), current=0, stop_flag=False)
 
@@ -145,17 +115,14 @@ async def run_sender(targets: list[str], message: str, session: str,
             me = await client.get_me()
             log(f"Sending as: {me.first_name} (+{me.phone})")
             log(f"Total targets: {len(targets)}  |  Delay: {delay}s\n")
-
             sent, failed = [], []
 
             for i, target in enumerate(targets, 1):
                 if job["stop_flag"]:
                     log("\n⛔ Stopped by user.")
                     break
-
                 job["current"] = i
                 entity = int(target) if target.lstrip("-").isdigit() else target
-
                 try:
                     await client.send_message(entity, message)
                     log(f"[{i}/{len(targets)}] ✅ OK   {target}")
@@ -179,42 +146,36 @@ async def run_sender(targets: list[str], message: str, session: str,
                     log_send(account_id, account_name, target, message, "fail", str(e))
 
                 if i < len(targets) and not job["stop_flag"]:
-                    actual_delay = delay + random.uniform(-2, 2)
-                    await asyncio.sleep(max(1, actual_delay))
+                    await asyncio.sleep(max(1, delay + random.uniform(-2, 2)))
 
             log(f"\nDone: {len(sent)} sent, {len(failed)} failed.")
             if failed:
                 log("Failed: " + ", ".join(failed))
-
-            # Daily limit warning
             daily = get_daily_count(account_id)
             if daily >= DAILY_WARN_LIMIT:
-                log(f"\n⚠️  Daily count: {daily} messages. Consider slowing down.")
-
+                log(f"\n⚠️  Daily count: {daily}. Consider slowing down.")
     except Exception as e:
-        log(f"❌ Error: {e}")
+        job["log"].append(f"❌ Error: {e}")
     finally:
-        job["running"]   = False
-        job["done"]      = True
+        job["running"] = False
+        job["done"]    = True
         job["stop_flag"] = False
 
 
 def start_sender_thread(targets, message, session, account_id, account_name, delay):
     def run():
         asyncio.run_coroutine_threadsafe(
-            run_sender(targets, message, session, account_id, account_name, delay),
-            _loop
+            run_sender(targets, message, session, account_id, account_name, delay), _loop
         ).result()
     threading.Thread(target=run, daemon=True).start()
 
 
-# ── Scheduler background thread ───────────────────────────────────────────────
+# ── Scheduler ─────────────────────────────────────────────────────────────────
 
 def scheduler_loop():
     while True:
         try:
-            pending = get_pending_jobs()
-            for j in pending:
+            for j in get_pending_jobs():
                 if job["running"]:
                     continue
                 acc_data = load_accounts()
@@ -223,17 +184,12 @@ def scheduler_loop():
                     set_job_status(j["id"], "cancelled")
                     continue
                 set_job_status(j["id"], "running")
-                targets = json.loads(j["targets"])
                 try:
-                    start_sender_thread(
-                        targets, j["message"], acc["session"],
-                        acc["id"], acc["name"], j["delay"]
-                    )
+                    start_sender_thread(json.loads(j["targets"]), j["message"],
+                                        acc["session"], acc["id"], acc["name"], j["delay"])
                     while job["running"]:
                         time.sleep(2)
-                    # Mark done unless user stopped it mid-way
-                    final_status = "stopped" if job.get("stop_flag") else "done"
-                    set_job_status(j["id"], final_status)
+                    set_job_status(j["id"], "stopped" if job.get("stop_flag") else "done")
                 except Exception as e:
                     print(f"Scheduler job {j['id']} error: {e}")
                     set_job_status(j["id"], "failed")
@@ -242,23 +198,16 @@ def scheduler_loop():
         time.sleep(30)
 
 
-# ── Main page ─────────────────────────────────────────────────────────────────
+# ── Routes: main ──────────────────────────────────────────────────────────────
 
 @app.route("/")
 def index():
     active_acc  = get_active_account()
-    templates   = get_templates()
-    lists       = get_lists()
     daily_count = get_daily_count(active_acc["id"]) if active_acc else 0
     failed      = get_failed_last_job(active_acc["id"]) if active_acc else []
     return render_template("index.html",
-        active_acc=active_acc,
-        templates=templates,
-        lists=lists,
-        daily_count=daily_count,
-        daily_limit=DAILY_WARN_LIMIT,
-        failed_targets=failed,
-    )
+        active_acc=active_acc, templates=get_templates(), lists=get_lists(),
+        daily_count=daily_count, daily_limit=DAILY_WARN_LIMIT, failed_targets=failed)
 
 
 @app.route("/send", methods=["POST"])
@@ -266,47 +215,30 @@ def send():
     with _send_lock:
         if job["running"]:
             return jsonify({"error": "A send job is already running."}), 400
-
         acc = get_active_account()
         if not acc:
-            return jsonify({"error": "No active account. Go to Accounts and add one first."}), 400
-
+            return jsonify({"error": "No active account."}), 400
         data        = request.json
         raw_targets = data.get("targets", "")
         message     = data.get("message", "").strip()
-        delay       = int(data.get("delay", 20))
-        delay       = max(5, min(delay, 300))
-
-        targets = [t.strip() for t in raw_targets.splitlines()
-                   if t.strip() and not t.strip().startswith("#")]
-
-        # Duplicate check — preserve insertion order
+        delay       = max(5, min(int(data.get("delay", 20)), 300))
+        targets     = [t.strip() for t in raw_targets.splitlines()
+                       if t.strip() and not t.strip().startswith("#")]
         seen, dupes, deduped = set(), [], []
         for t in targets:
-            if t in seen:
-                dupes.append(t)
-            else:
-                seen.add(t)
-                deduped.append(t)
+            if t in seen: dupes.append(t)
+            else: seen.add(t); deduped.append(t)
         if dupes:
-            return jsonify({"warning": f"Duplicate targets removed: {', '.join(dupes)}",
-                            "targets": deduped}), 200
-
+            return jsonify({"warning": f"Duplicates removed: {', '.join(dupes)}", "targets": deduped}), 200
         if not deduped:
             return jsonify({"error": "No targets provided."}), 400
         if not message:
             return jsonify({"error": "Message is empty."}), 400
-
         daily = get_daily_count(acc["id"])
-        if daily >= DAILY_WARN_LIMIT:
-            if not data.get("force"):
-                return jsonify({
-                    "warning": f"This account has already sent {daily} messages today (limit: {DAILY_WARN_LIMIT}). Send anyway?",
-                    "daily_limit_hit": True,
-                }), 200
-
-        job["log"]  = []
-        job["done"] = False
+        if daily >= DAILY_WARN_LIMIT and not data.get("force"):
+            return jsonify({"warning": f"Sent {daily} messages today (limit: {DAILY_WARN_LIMIT}). Send anyway?",
+                            "daily_limit_hit": True}), 200
+        job["log"] = []; job["done"] = False
         start_sender_thread(deduped, message, acc["session"], acc["id"], acc["name"], delay)
         return jsonify({"status": "started"})
 
@@ -319,153 +251,120 @@ def stop_job():
 
 @app.route("/status")
 def status():
-    return jsonify({
-        "running": job["running"],
-        "done":    job["done"],
-        "log":     job["log"],
-        "total":   job["total"],
-        "current": job["current"],
-    })
+    return jsonify({"running": job["running"], "done": job["done"],
+                    "log": job["log"], "total": job["total"], "current": job["current"]})
 
 
-# ── Templates ─────────────────────────────────────────────────────────────────
+# ── Routes: templates ─────────────────────────────────────────────────────────
 
 @app.route("/templates", methods=["GET"])
 def list_templates():
     return jsonify(get_templates())
 
-
 @app.route("/templates", methods=["POST"])
 def create_template():
     data = request.json
-    name = data.get("name", "").strip()
-    body = data.get("body", "").strip()
+    name = data.get("name", "").strip(); body = data.get("body", "").strip()
     if not name or not body:
         return jsonify({"error": "Name and body required."}), 400
     save_template(name, body)
     return jsonify({"status": "ok"})
 
-
 @app.route("/templates/<int:tid>", methods=["DELETE"])
 def remove_template(tid):
-    delete_template(tid)
-    return jsonify({"status": "ok"})
+    delete_template(tid); return jsonify({"status": "ok"})
 
 
-# ── Contact lists ─────────────────────────────────────────────────────────────
+# ── Routes: contact lists ─────────────────────────────────────────────────────
 
 @app.route("/lists", methods=["GET"])
 def list_contact_lists():
     return jsonify(get_lists())
 
-
 @app.route("/lists", methods=["POST"])
 def create_list():
-    data    = request.json
-    name    = data.get("name", "").strip()
-    targets = data.get("targets", [])
-    if not name:
-        return jsonify({"error": "List name required."}), 400
-    if not targets:
-        return jsonify({"error": "No targets provided."}), 400
-    save_list(name, targets)
-    return jsonify({"status": "ok"})
-
+    data = request.json; name = data.get("name", "").strip(); targets = data.get("targets", [])
+    if not name: return jsonify({"error": "List name required."}), 400
+    if not targets: return jsonify({"error": "No targets."}), 400
+    save_list(name, targets); return jsonify({"status": "ok"})
 
 @app.route("/lists/<int:lid>", methods=["DELETE"])
 def remove_list(lid):
-    delete_list(lid)
-    return jsonify({"status": "ok"})
+    delete_list(lid); return jsonify({"status": "ok"})
 
 
-# ── History ───────────────────────────────────────────────────────────────────
+# ── Routes: history / schedule / import ──────────────────────────────────────
 
 @app.route("/history")
 def history_page():
-    active_acc = get_active_account()
-    rows       = get_history(300)
-    return render_template("history.html", history=rows, active_acc=active_acc)
-
-
-# ── Schedule ──────────────────────────────────────────────────────────────────
+    return render_template("history.html", history=get_history(300), active_acc=get_active_account())
 
 @app.route("/schedule")
 def schedule_page():
-    active_acc = get_active_account()
-    jobs       = get_scheduled_jobs()
-    lists      = get_lists()
-    templates  = get_templates()
-    return render_template("schedule.html",
-        active_acc=active_acc, jobs=jobs, lists=lists, templates=templates)
-
+    return render_template("schedule.html", active_acc=get_active_account(),
+        jobs=get_scheduled_jobs(), lists=get_lists(), templates=get_templates())
 
 @app.route("/schedule", methods=["POST"])
 def create_schedule():
     acc = get_active_account()
-    if not acc:
-        return jsonify({"error": "No active account."}), 400
-
-    data        = request.json
-    raw_targets = data.get("targets", "")
-    message     = data.get("message", "").strip()
-    delay       = max(5, min(int(data.get("delay", 20)), 300))
-    run_at      = data.get("run_at", "").strip()
-
-    # Validate and normalize run_at to ISO with seconds
-    try:
-        run_at = datetime.fromisoformat(run_at).isoformat(timespec="seconds")
-    except (ValueError, TypeError):
-        return jsonify({"error": "Invalid date/time format."}), 400
-
-    targets = [t.strip() for t in raw_targets.splitlines()
-               if t.strip() and not t.strip().startswith("#")]
-
-    if not targets:
-        return jsonify({"error": "No targets."}), 400
-    if not message:
-        return jsonify({"error": "Message empty."}), 400
-
+    if not acc: return jsonify({"error": "No active account."}), 400
+    data = request.json
+    raw_targets = data.get("targets", ""); message = data.get("message", "").strip()
+    delay = max(5, min(int(data.get("delay", 20)), 300)); run_at = data.get("run_at", "").strip()
+    try: run_at = datetime.fromisoformat(run_at).isoformat(timespec="seconds")
+    except (ValueError, TypeError): return jsonify({"error": "Invalid date/time."}), 400
+    targets = [t.strip() for t in raw_targets.splitlines() if t.strip() and not t.strip().startswith("#")]
+    if not targets: return jsonify({"error": "No targets."}), 400
+    if not message: return jsonify({"error": "Message empty."}), 400
     schedule_job(acc["id"], targets, message, delay, run_at)
     return jsonify({"status": "ok"})
 
-
 @app.route("/schedule/<int:jid>/cancel", methods=["POST"])
 def cancel_schedule(jid):
-    cancel_job(jid)
-    return jsonify({"status": "ok"})
-
-
-# ── Import CSV/TXT ────────────────────────────────────────────────────────────
+    cancel_job(jid); return jsonify({"status": "ok"})
 
 @app.route("/import", methods=["POST"])
 def import_targets():
     f = request.files.get("file")
-    if not f:
-        return jsonify({"error": "No file uploaded."}), 400
-    content  = f.read().decode("utf-8", errors="ignore")
-    targets  = [l.strip() for l in content.splitlines()
-                if l.strip() and not l.strip().startswith("#")]
+    if not f: return jsonify({"error": "No file."}), 400
+    targets = [l.strip() for l in f.read().decode("utf-8", errors="ignore").splitlines()
+               if l.strip() and not l.strip().startswith("#")]
     return jsonify({"targets": targets, "count": len(targets)})
 
 
-# ── Account health check ──────────────────────────────────────────────────────
+# ── Routes: accounts ──────────────────────────────────────────────────────────
+
+@app.route("/accounts")
+def accounts_page():
+    data = load_accounts(); accs = data["accounts"]
+    for a in accs: a["daily_count"] = get_daily_count(a["id"])
+    return render_template("accounts.html", accounts=accs, active=data.get("active"))
+
+@app.route("/accounts/set-active", methods=["POST"])
+def set_active():
+    acc_id = request.json.get("id"); data = load_accounts()
+    if not any(a["id"] == acc_id for a in data["accounts"]):
+        return jsonify({"error": "Not found."}), 404
+    data["active"] = acc_id; save_accounts(data)
+    return jsonify({"status": "ok"})
+
+@app.route("/accounts/remove", methods=["POST"])
+def remove_account():
+    acc_id = request.json.get("id"); data = load_accounts()
+    data["accounts"] = [a for a in data["accounts"] if a["id"] != acc_id]
+    if data.get("active") == acc_id:
+        data["active"] = data["accounts"][0]["id"] if data["accounts"] else None
+    save_accounts(data); return jsonify({"status": "ok"})
 
 @app.route("/accounts/check/<acc_id>", methods=["POST"])
 def check_account(acc_id):
     data = load_accounts()
     acc  = next((a for a in data["accounts"] if a["id"] == acc_id), None)
-    if not acc:
-        return jsonify({"error": "Account not found."}), 404
-
+    if not acc: return jsonify({"error": "Not found."}), 404
     async def do_check():
         client = make_client(acc["session"])
-        try:
-            await client.connect()
-            me = await client.get_me()
-            return me
-        finally:
-            await client.disconnect()
-
+        try: await client.connect(); return await client.get_me()
+        finally: await client.disconnect()
     try:
         me = run_coro(do_check())
         return jsonify({"status": "ok", "name": me.first_name, "phone": me.phone})
@@ -473,42 +372,42 @@ def check_account(acc_id):
         return jsonify({"status": "invalid", "error": str(e)}), 200
 
 
-# ── Accounts pages ────────────────────────────────────────────────────────────
+# ── Routes: add account via session string (bypasses phone login on Render) ───
 
-@app.route("/accounts")
-def accounts_page():
-    data = load_accounts()
-    accs = data["accounts"]
-    for a in accs:
-        a["daily_count"] = get_daily_count(a["id"])
-    return render_template("accounts.html", accounts=accs, active=data.get("active"))
+@app.route("/accounts/add-session", methods=["POST"])
+def add_session():
+    data        = request.json
+    session_str = data.get("session", "").strip()
+    name        = data.get("name", "").strip() or "Account"
+    if not session_str:
+        return jsonify({"error": "Session string is required."}), 400
 
+    async def do_check():
+        client = make_client(session_str)
+        try: await client.connect(); return await client.get_me()
+        finally: await client.disconnect()
 
-@app.route("/accounts/set-active", methods=["POST"])
-def set_active():
-    acc_id = request.json.get("id")
-    data   = load_accounts()
-    if not any(a["id"] == acc_id for a in data["accounts"]):
-        return jsonify({"error": "Account not found."}), 404
-    data["active"] = acc_id
-    save_accounts(data)
-    return jsonify({"status": "ok"})
-
-
-@app.route("/accounts/remove", methods=["POST"])
-def remove_account():
-    acc_id = request.json.get("id")
-    data   = load_accounts()
-    data["accounts"] = [a for a in data["accounts"] if a["id"] != acc_id]
-    if data.get("active") == acc_id:
-        data["active"] = data["accounts"][0]["id"] if data["accounts"] else None
-    save_accounts(data)
-    return jsonify({"status": "ok"})
+    try:
+        me           = run_coro(do_check())
+        display_name = name or (me.first_name if me else "Account")
+        phone_num    = str(me.phone) if me and me.phone else "unknown"
+        accounts     = load_accounts()
+        acc_id       = f"acc_{len(accounts['accounts']) + 1}_{phone_num}"
+        accounts["accounts"].append({"id": acc_id, "name": display_name,
+                                     "phone": phone_num, "session": session_str})
+        if not accounts.get("active"):
+            accounts["active"] = acc_id
+        save_accounts(accounts)
+        return jsonify({"status": "ok", "name": display_name, "phone": phone_num})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
 
 
-# ── Login flow ────────────────────────────────────────────────────────────────
-# Login state also tracks async progress so the UI can poll instead of waiting
-login_status = {"state": "idle", "error": None}  # states: idle/sending/ready/verifying/done/error
+# ── Routes: phone login flow ──────────────────────────────────────────────────
+
+@app.route("/accounts/login-status")
+def login_status_route():
+    return jsonify(login_status)
 
 
 @app.route("/accounts/send-code", methods=["POST"])
@@ -516,7 +415,6 @@ def send_code():
     phone = request.json.get("phone", "").strip()
     if not phone:
         return jsonify({"error": "Phone number is required."}), 400
-
     login_status["state"] = "sending"
     login_status["error"] = None
 
@@ -539,11 +437,6 @@ def send_code():
     return jsonify({"status": "sending"})
 
 
-@app.route("/accounts/login-status")
-def login_status_route():
-    return jsonify(login_status)
-
-
 @app.route("/accounts/verify-code", methods=["POST"])
 def verify_code():
     code            = request.json.get("code", "").strip()
@@ -551,27 +444,25 @@ def verify_code():
     client          = pending_login.get("client")
     phone           = pending_login.get("phone")
     phone_code_hash = pending_login.get("phone_code_hash")
-
     if not client or not phone:
-        return jsonify({"error": "No pending login. Request a code first."}), 400
+        return jsonify({"error": "No pending login."}), 400
 
     async def do_verify():
         await client.sign_in(phone=phone, code=code, phone_code_hash=phone_code_hash)
         session_str = client.session.save()
-        me          = await client.get_me()
+        me = await client.get_me()
         await client.disconnect()
         return session_str, me
 
     try:
         session_str, me = run_coro(do_verify())
-        display_name    = name or me.first_name
-        phone_num       = str(me.phone or phone)
-        data            = load_accounts()
-        acc_id          = f"acc_{len(data['accounts']) + 1}_{phone_num}"
+        display_name = name or me.first_name
+        phone_num    = str(me.phone or phone)
+        data         = load_accounts()
+        acc_id       = f"acc_{len(data['accounts']) + 1}_{phone_num}"
         data["accounts"].append({"id": acc_id, "name": display_name,
                                   "phone": phone_num, "session": session_str})
-        if not data.get("active"):
-            data["active"] = acc_id
+        if not data.get("active"): data["active"] = acc_id
         save_accounts(data)
         pending_login.update(client=None, phone=None, phone_code_hash=None)
         login_status["state"] = "idle"
@@ -594,20 +485,19 @@ def verify_2fa():
     async def do_2fa():
         await client.sign_in(password=password)
         session_str = client.session.save()
-        me          = await client.get_me()
+        me = await client.get_me()
         await client.disconnect()
         return session_str, me
 
     try:
         session_str, me = run_coro(do_2fa())
-        display_name    = name or me.first_name
-        phone_num       = str(me.phone or phone)
-        data            = load_accounts()
-        acc_id          = f"acc_{len(data['accounts']) + 1}_{phone_num}"
+        display_name = name or me.first_name
+        phone_num    = str(me.phone or phone)
+        data         = load_accounts()
+        acc_id       = f"acc_{len(data['accounts']) + 1}_{phone_num}"
         data["accounts"].append({"id": acc_id, "name": display_name,
                                   "phone": phone_num, "session": session_str})
-        if not data.get("active"):
-            data["active"] = acc_id
+        if not data.get("active"): data["active"] = acc_id
         save_accounts(data)
         pending_login.update(client=None, phone=None, phone_code_hash=None)
         login_status["state"] = "idle"
@@ -622,10 +512,7 @@ def verify_2fa():
 def from_json_filter(value):
     return json.loads(value)
 
-
-# Start scheduler after all functions are defined (safe for Gunicorn)
 threading.Thread(target=scheduler_loop, daemon=True).start()
-
 
 if __name__ == "__main__":
     app.run(debug=False, port=5000)

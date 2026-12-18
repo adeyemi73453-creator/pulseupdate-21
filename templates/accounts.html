@@ -288,17 +288,42 @@
       <!-- Step 1: Phone -->
       <div class="step-form active" id="step-phone">
         <div class="add-title">Add Account</div>
-        <div class="input-group">
-          <label class="input-label">Account Name</label>
-          <input type="text" id="acc-name" placeholder="e.g. My Main Account"/>
+
+        <!-- Tab switcher -->
+        <div style="display:flex;gap:8px;margin-bottom:18px">
+          <button class="btn-ghost active-btn" id="tab-phone-btn" onclick="switchTab('phone')">📱 Phone Login</button>
+          <button class="btn-ghost" id="tab-session-btn" onclick="switchTab('session')">🔑 Session String</button>
         </div>
-        <div class="input-group">
-          <label class="input-label">Phone Number</label>
-          <input type="tel" id="phone" placeholder="+2348138332941"/>
-          <div class="input-hint">Include country code — e.g. +234 for Nigeria</div>
+
+        <!-- Phone tab -->
+        <div id="tab-phone">
+          <div class="input-group">
+            <label class="input-label">Account Name</label>
+            <input type="text" id="acc-name" placeholder="e.g. My Main Account"/>
+          </div>
+          <div class="input-group">
+            <label class="input-label">Phone Number</label>
+            <input type="tel" id="phone" placeholder="+2348138332941"/>
+            <div class="input-hint">Include country code — e.g. +234 for Nigeria</div>
+          </div>
+          <button class="btn-primary" id="send-code-btn" onclick="sendCode()">Send Code</button>
+          <div class="msg" id="msg-phone"></div>
         </div>
-        <button class="btn-primary" id="send-code-btn" onclick="sendCode()">Send Code</button>
-        <div class="msg" id="msg-phone"></div>
+
+        <!-- Session string tab -->
+        <div id="tab-session" style="display:none">
+          <div class="input-group">
+            <label class="input-label">Account Name</label>
+            <input type="text" id="sess-name" placeholder="e.g. My Main Account"/>
+          </div>
+          <div class="input-group">
+            <label class="input-label">Session String</label>
+            <textarea id="sess-string" style="min-height:80px;font-size:.75rem;font-family:monospace" placeholder="Paste your Telethon StringSession here..."></textarea>
+            <div class="input-hint">Get this by running <strong>gen_session.py</strong> locally, then paste it here.</div>
+          </div>
+          <button class="btn-primary" id="add-sess-btn" onclick="addSession()">Add Account</button>
+          <div class="msg" id="msg-session"></div>
+        </div>
       </div>
 
       <!-- Step 2a: OTP -->
@@ -330,6 +355,31 @@
   </div>
 
   <script>
+    function switchTab(tab) {
+      document.getElementById("tab-phone").style.display    = tab === "phone"   ? "block" : "none";
+      document.getElementById("tab-session").style.display  = tab === "session" ? "block" : "none";
+      document.getElementById("tab-phone-btn").className    = "btn-ghost" + (tab === "phone"   ? " active-btn" : "");
+      document.getElementById("tab-session-btn").className  = "btn-ghost" + (tab === "session" ? " active-btn" : "");
+    }
+
+    async function addSession() {
+      const session = document.getElementById("sess-string").value.trim();
+      const name    = document.getElementById("sess-name").value.trim();
+      const btn     = document.getElementById("add-sess-btn");
+      hideMsg("msg-session");
+      if (!session) { showMsg("msg-session", "Paste your session string.", "error"); return; }
+      btn.disabled = true; btn.textContent = "Verifying…";
+      const res  = await fetch("/accounts/add-session", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ session, name })
+      });
+      const data = await res.json();
+      btn.disabled = false; btn.textContent = "Add Account";
+      if (!res.ok) { showMsg("msg-session", data.error, "error"); return; }
+      showMsg("msg-session", `✅ "${data.name}" added!`, "success");
+      setTimeout(() => location.reload(), 1200);
+    }
+
     function showMsg(id, text, type) {
       const el = document.getElementById(id);
       el.textContent = text; el.className = `msg ${type}`; el.style.display = "block";
