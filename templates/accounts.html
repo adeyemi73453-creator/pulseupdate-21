@@ -317,6 +317,11 @@
             <input type="text" id="sess-name" placeholder="e.g. My Main Account"/>
           </div>
           <div class="input-group">
+            <label class="input-label">Phone Number</label>
+            <input type="tel" id="sess-phone" placeholder="+2348138332941"/>
+            <div class="input-hint">Your Telegram phone number — for display only.</div>
+          </div>
+          <div class="input-group">
             <label class="input-label">Session String</label>
             <textarea id="sess-string" style="min-height:80px;font-size:.75rem;font-family:monospace" placeholder="Paste your Telethon StringSession here..."></textarea>
             <div class="input-hint">Get this by running <strong>gen_session.py</strong> locally, then paste it here.</div>
@@ -382,6 +387,7 @@
     async function addSession() {
       const session = document.getElementById("sess-string").value.trim();
       const name    = document.getElementById("sess-name").value.trim();
+      const phone   = document.getElementById("sess-phone").value.trim();
       const btn     = document.getElementById("add-sess-btn");
       hideMsg("msg-session");
       if (!session) { showMsg("msg-session", "Paste your session string.", "error"); return; }
@@ -391,7 +397,7 @@
       try {
         res  = await fetch("/accounts/add-session", {
           method: "POST", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({ session, name })
+          body: JSON.stringify({ session, name, phone })
         });
         data = await res.json();
         dbg("Response status: " + res.status);
