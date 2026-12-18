@@ -376,31 +376,27 @@ def check_account(acc_id):
 
 @app.route("/accounts/add-session", methods=["POST"])
 def add_session():
+    """Save a session string directly — no Telegram network call needed."""
     data        = request.json
     session_str = data.get("session", "").strip()
     name        = data.get("name", "").strip() or "Account"
     if not session_str:
         return jsonify({"error": "Session string is required."}), 400
-
-    async def do_check():
-        client = make_client(session_str)
-        try: await client.connect(); return await client.get_me()
-        finally: await client.disconnect()
-
+    if len(session_str) < 20:
+        return jsonify({"error": "Session string too short — copy it fully."}), 400
+    # Validate it parses correctly without connecting
     try:
-        me           = run_coro(do_check())
-        display_name = name or (me.first_name if me else "Account")
-        phone_num    = str(me.phone) if me and me.phone else "unknown"
-        accounts     = load_accounts()
-        acc_id       = f"acc_{len(accounts['accounts']) + 1}_{phone_num}"
-        accounts["accounts"].append({"id": acc_id, "name": display_name,
-                                     "phone": phone_num, "session": session_str})
-        if not accounts.get("active"):
-            accounts["active"] = acc_id
-        save_accounts(accounts)
-        return jsonify({"status": "ok", "name": display_name, "phone": phone_num})
+        StringSession(session_str)
     except Exception as e:
-        return jsonify({"error": str(e)}), 400
+        return jsonify({"error": f"Invalid session string: {e}"}), 400
+    accounts = load_accounts()
+    acc_id   = f"acc_{len(accounts['accounts']) + 1}_manual"
+    accounts["accounts"].append({"id": acc_id, "name": name,
+                                  "phone": "unknown", "session": session_str})
+    if not accounts.get("active"):
+        accounts["active"] = acc_id
+    save_accounts(accounts)
+    return jsonify({"status": "ok", "name": name, "phone": "unknown"})
 
 
 # ── Routes: phone login flow ──────────────────────────────────────────────────
