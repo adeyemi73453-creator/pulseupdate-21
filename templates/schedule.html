@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Schedule — PulseUpdate</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{--bg:#07070f;--surface:#0d0d1a;--surface2:#111120;--surface3:#16162a;
+      --border:#1c1c35;--border-s:#252540;--accent:#7B6FFF;--accent2:#2AABEE;
+      --glow:rgba(123,111,255,.4);--soft:rgba(123,111,255,.08);
+      --text:#eeeef5;--t2:#9898b8;--muted:#4a4a6a;--ok:#34d399;--err:#fb7185;--warn:#fbbf24}
+    body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;
+      display:flex;flex-direction:column;align-items:center;padding:32px 16px 60px;
+      background-image:radial-gradient(ellipse 100% 60% at 50% -10%,rgba(123,111,255,.1),transparent)}
+    .wrapper{width:100%;max-width:780px}
+    nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px;gap:12px}
+    .logo{display:flex;align-items:center;gap:10px;text-decoration:none}
+    .logo-icon{width:34px;height:34px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+      display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 0 16px var(--glow)}
+    .logo-text{font-size:1.1rem;font-weight:800;color:#fff;letter-spacing:-.4px}
+    .logo-text span{color:var(--accent)}
+    .back-link{font-size:.8rem;font-weight:500;color:var(--t2);text-decoration:none;
+      padding:6px 12px;border:1px solid var(--border-s);border-radius:8px;transition:all .18s}
+    .back-link:hover{color:var(--text);border-color:var(--accent);background:var(--soft)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+    @media(max-width:600px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:22px;
+      box-shadow:0 0 0 1px rgba(123,111,255,.03),0 16px 50px rgba(0,0,0,.4)}
+    .card-title{font-size:.95rem;font-weight:700;margin-bottom:18px}
+    .input-group{margin-bottom:14px}
+    .input-label{display:block;font-size:.7rem;font-weight:700;color:var(--t2);
+      text-transform:uppercase;letter-spacing:.09em;margin-bottom:7px}
+    input,select,textarea{width:100%;background:var(--surface2);border:1px solid var(--border);
+      border-radius:9px;color:var(--text);font-family:'Inter',sans-serif;
+      font-size:.88rem;padding:10px 13px;outline:none;transition:border-color .2s,box-shadow .2s}
+    input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+    input::placeholder,textarea::placeholder{color:var(--muted)}
+    input[type=datetime-local]{color-scheme:dark}
+    textarea{min-height:100px;resize:vertical}
+    .delay-row{display:flex;align-items:center;gap:10px}
+    input[type=range]{flex:1;accent-color:var(--accent);cursor:pointer}
+    .delay-val{font-size:.82rem;font-weight:700;color:var(--accent);min-width:32px}
+    .btn-primary{width:100%;padding:12px;background:linear-gradient(135deg,#7B6FFF,#5a52e0);
+      color:#fff;border:none;border-radius:9px;font-family:'Inter',sans-serif;
+      font-size:.9rem;font-weight:700;cursor:pointer;box-shadow:0 4px 16px var(--glow);transition:all .18s}
+    .btn-primary:hover{transform:translateY(-1px);box-shadow:0 8px 22px var(--glow)}
+    .msg{margin-top:10px;padding:9px 13px;border-radius:8px;font-size:.82rem;display:none}
+    .msg.ok{background:rgba(52,211,153,.07);border:1px solid rgba(52,211,153,.2);color:var(--ok)}
+    .msg.err{background:rgba(251,113,133,.07);border:1px solid rgba(251,113,133,.2);color:var(--err)}
+    /* Jobs list */
+    .jobs-list{display:flex;flex-direction:column;gap:9px}
+    .job-card{background:var(--surface2);border:1px solid var(--border-s);border-radius:11px;
+      padding:13px 15px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .job-info{flex:1;min-width:0}
+    .job-time{font-size:.82rem;font-weight:600;color:var(--text)}
+    .job-targets{font-size:.74rem;color:var(--t2);margin-top:2px}
+    .job-msg{font-size:.74rem;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+    .job-status{font-size:.7rem;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap}
+    .job-status.pending{background:rgba(123,111,255,.1);color:var(--accent);border:1px solid rgba(123,111,255,.2)}
+    .job-status.running{background:rgba(251,191,36,.1);color:var(--warn);border:1px solid rgba(251,191,36,.2)}
+    .job-status.done{background:rgba(52,211,153,.08);color:var(--ok);border:1px solid rgba(52,211,153,.2)}
+    .job-status.cancelled{background:rgba(251,113,133,.07);color:var(--err);border:1px solid rgba(251,113,133,.2)}
+    .btn-cancel{font-size:.74rem;padding:4px 10px;border-radius:6px;background:transparent;
+      border:1px solid var(--border-s);color:var(--muted);cursor:pointer;
+      font-family:'Inter',sans-serif;transition:all .18s}
+    .btn-cancel:hover{border-color:var(--err);color:var(--err)}
+    .empty{text-align:center;padding:28px;color:var(--muted);font-size:.85rem;
+      background:var(--surface2);border:1px dashed var(--border-s);border-radius:11px}
+  </style>
+</head>
+<body>
+<div class="wrapper">
+  <nav>
+    <a href="/" class="logo">
+      <div class="logo-icon">⚡</div>
+      <div class="logo-text">Pulse<span>Update</span></div>
+    </a>
+    <a href="/" class="back-link">← Back</a>
+  </nav>
+
+  <div class="grid">
+
+    <!-- New job form -->
+    <div class="card">
+      <div class="card-title">🕐 Schedule a Send</div>
+
+      {% if lists %}
+      <div class="input-group">
+        <label class="input-label">Load Contact List</label>
+        <select id="sched-list" onchange="loadSchedList()">
+          <option value="">— pick a list —</option>
+          {% for l in lists %}<option value="{{ l.members | join('\n') | e }}">{{ l.name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+
+      <div class="input-group">
+        <label class="input-label">Targets (one per line)</label>
+        <textarea id="sched-targets" placeholder="@username&#10;123456789"></textarea>
+      </div>
+
+      {% if templates %}
+      <div class="input-group">
+        <label class="input-label">Load Template</label>
+        <select id="sched-tpl" onchange="loadSchedTpl()">
+          <option value="">— pick a template —</option>
+          {% for t in templates %}<option value="{{ t.body | e }}">{{ t.name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+
+      <div class="input-group">
+        <label class="input-label">Message</label>
+        <textarea id="sched-message" placeholder="Your message..."></textarea>
+      </div>
+
+      <div class="input-group">
+        <label class="input-label">Send At</label>
+        <input type="datetime-local" id="sched-time"/>
+      </div>
+
+      <div class="input-group">
+        <label class="input-label">Delay between sends</label>
+        <div class="delay-row">
+          <input type="range" id="sched-delay" min="5" max="120" value="20"
+            oninput="document.getElementById('sched-delay-val').textContent=this.value+'s'"/>
+          <span class="delay-val" id="sched-delay-val">20s</span>
+        </div>
+      </div>
+
+      <button class="btn-primary" onclick="scheduleJob()">Schedule</button>
+      <div class="msg" id="sched-msg"></div>
+    </div>
+
+    <!-- Scheduled jobs -->
+    <div class="card">
+      <div class="card-title">📅 Scheduled Jobs</div>
+      <div class="jobs-list">
+        {% if jobs %}
+          {% for j in jobs %}
+          <div class="job-card" id="job-{{ j.id }}">
+            <div class="job-info">
+              <div class="job-time">{{ j.run_at }}</div>
+              <div class="job-targets">{{ j.targets | from_json | length }} targets · {{ j.delay }}s delay</div>
+              <div class="job-msg">{{ j.message[:60] }}{% if j.message|length > 60 %}…{% endif %}</div>
+            </div>
+            <div class="job-status {{ j.status }}">{{ j.status }}</div>
+            {% if j.status == 'pending' %}
+            <button class="btn-cancel" onclick="cancelJob({{ j.id }}, this)">Cancel</button>
+            {% endif %}
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="empty">No scheduled jobs yet.</div>
+        {% endif %}
+      </div>
+    </div>
+
+  </div>
+</div>
+<script>
+  function loadSchedList() {
+    const v = document.getElementById("sched-list").value;
+    if (v) { document.getElementById("sched-targets").value = v; document.getElementById("sched-list").value = ""; }
+  }
+  function loadSchedTpl() {
+    const v = document.getElementById("sched-tpl").value;
+    if (v) { document.getElementById("sched-message").value = v; document.getElementById("sched-tpl").value = ""; }
+  }
+
+  async function scheduleJob() {
+    const targets = document.getElementById("sched-targets").value;
+    const message = document.getElementById("sched-message").value.trim();
+    const run_at  = document.getElementById("sched-time").value;
+    const delay   = parseInt(document.getElementById("sched-delay").value);
+    const msg     = document.getElementById("sched-msg");
+
+    if (!targets || !message || !run_at) {
+      msg.textContent = "Fill in targets, message and time.";
+      msg.className = "msg err"; msg.style.display = "block"; return;
+    }
+
+    const res  = await fetch("/schedule", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ targets, message, delay, run_at })
+    });
+    const data = await res.json();
+    if (!res.ok) { msg.textContent = data.error; msg.className = "msg err"; }
+    else { msg.textContent = "✅ Job scheduled!"; msg.className = "msg ok"; setTimeout(() => location.reload(), 1000); }
+    msg.style.display = "block";
+  }
+
+  async function cancelJob(id, btn) {
+    const res = await fetch(`/schedule/${id}/cancel`, { method:"POST" });
+    if (!res.ok) { alert("Failed to cancel job."); return; }
+    btn.closest(".job-card").querySelector(".job-status").textContent = "cancelled";
+    btn.closest(".job-card").querySelector(".job-status").className = "job-status cancelled";
+    btn.remove();
+  }
+</script>
+</body>
+</html>

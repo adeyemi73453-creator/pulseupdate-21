@@ -1,0 +1,29 @@
+# Secrets
+.env
+accounts.json
+session.txt
+
+# Database
+*.db
+*.db-shm
+*.db-wal
+
+# Telethon sessions
+*.session
+*.session-journal
+
+# Temp files
+targets.txt
+message.txt
+failed.txt
+migrate.py
+gen_session.py
+sender.py
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/

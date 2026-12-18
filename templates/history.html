@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>History — PulseUpdate</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{--bg:#07070f;--surface:#0d0d1a;--surface2:#111120;--border:#1c1c35;--border-s:#252540;
+      --accent:#7B6FFF;--accent2:#2AABEE;--glow:rgba(123,111,255,.4);--soft:rgba(123,111,255,.08);
+      --text:#eeeef5;--t2:#9898b8;--muted:#4a4a6a;--ok:#34d399;--err:#fb7185}
+    body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;
+      display:flex;flex-direction:column;align-items:center;padding:32px 16px 60px;
+      background-image:radial-gradient(ellipse 100% 60% at 50% -10%,rgba(123,111,255,.1),transparent)}
+    .wrapper{width:100%;max-width:900px}
+    nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px;gap:12px}
+    .logo{display:flex;align-items:center;gap:10px;text-decoration:none}
+    .logo-icon{width:34px;height:34px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+      display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 0 16px var(--glow)}
+    .logo-text{font-size:1.1rem;font-weight:800;color:#fff;letter-spacing:-.4px}
+    .logo-text span{color:var(--accent)}
+    .back-link{font-size:.8rem;font-weight:500;color:var(--t2);text-decoration:none;
+      padding:6px 12px;border:1px solid var(--border-s);border-radius:8px;transition:all .18s}
+    .back-link:hover{color:var(--text);border-color:var(--accent);background:var(--soft)}
+    .page-title{font-size:1.1rem;font-weight:700;margin-bottom:16px}
+    .filters{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+    .filter-btn{font-size:.77rem;font-weight:500;padding:5px 13px;border-radius:20px;
+      border:1px solid var(--border-s);background:transparent;color:var(--t2);
+      cursor:pointer;font-family:'Inter',sans-serif;transition:all .18s}
+    .filter-btn.active,.filter-btn:hover{border-color:var(--accent);color:var(--accent);background:var(--soft)}
+    .table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+    table{width:100%;border-collapse:collapse}
+    th{font-size:.68rem;font-weight:700;color:var(--muted);text-transform:uppercase;
+      letter-spacing:.08em;padding:11px 14px;text-align:left;border-bottom:1px solid var(--border)}
+    td{font-size:.82rem;padding:11px 14px;border-bottom:1px solid var(--border);color:var(--t2);
+      max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    tr:last-child td{border-bottom:none}
+    tr:hover td{background:var(--surface2)}
+    .status-ok{color:var(--ok);font-weight:600}
+    .status-fail{color:var(--err);font-weight:600}
+    .target-cell{color:var(--text);font-weight:500}
+    .empty{text-align:center;padding:40px;color:var(--muted);font-size:.88rem}
+    @media(max-width:600px){th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){display:none}}
+  </style>
+</head>
+<body>
+<div class="wrapper">
+  <nav>
+    <a href="/" class="logo">
+      <div class="logo-icon">⚡</div>
+      <div class="logo-text">Pulse<span>Update</span></div>
+    </a>
+    <a href="/" class="back-link">← Back</a>
+  </nav>
+
+  <div class="page-title">📋 Send History</div>
+
+  <div class="filters">
+    <button class="filter-btn active" onclick="filter('all',this)">All</button>
+    <button class="filter-btn" onclick="filter('ok',this)">✅ Sent</button>
+    <button class="filter-btn" onclick="filter('fail',this)">❌ Failed</button>
+  </div>
+
+  <div class="table-wrap">
+    {% if history %}
+    <table id="hist-table">
+      <thead>
+        <tr>
+          <th>Target</th>
+          <th>Status</th>
+          <th>Account</th>
+          <th>Message</th>
+          <th>Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in history %}
+        <tr data-status="{{ row.status }}">
+          <td class="target-cell">{{ row.target }}</td>
+          <td class="status-{{ row.status }}">{% if row.status == 'ok' %}✅ Sent{% else %}❌ Failed{% endif %}</td>
+          <td>{{ row.account_name }}</td>
+          <td title="{{ row.message }}">{{ row.message[:50] }}{% if row.message|length > 50 %}…{% endif %}</td>
+          <td>{{ row.sent_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">No history yet. Start sending messages to see them here.</div>
+    {% endif %}
+  </div>
+</div>
+<script>
+  function filter(type, btn) {
+    document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.querySelectorAll("#hist-table tbody tr").forEach(r => {
+      r.style.display = (type === "all" || r.dataset.status === type) ? "" : "none";
+    });
+  }
+</script>
+</body>
+</html>

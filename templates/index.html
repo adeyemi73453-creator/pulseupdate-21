@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PulseUpdate</title>
+  <style>
+    {% raw %}
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{
+      --bg:#07070f;--surface:#0d0d1a;--surface2:#111120;--surface3:#16162a;
+      --border:#1c1c35;--border-s:#252540;--accent:#7B6FFF;--accent2:#2AABEE;
+      --glow:rgba(123,111,255,0.4);--soft:rgba(123,111,255,0.08);
+      --text:#eeeef5;--t2:#9898b8;--muted:#4a4a6a;
+      --ok:#34d399;--err:#fb7185;--warn:#fbbf24;
+    }
+    html,body{min-height:100%}
+    body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);
+      display:flex;flex-direction:column;align-items:center;padding:32px 16px 60px;
+      background-image:radial-gradient(ellipse 100% 60% at 50% -10%,rgba(123,111,255,0.1),transparent),
+        radial-gradient(ellipse 50% 40% at 90% 90%,rgba(42,171,238,0.05),transparent)}
+    .wrapper{width:100%;max-width:780px}
+
+    /* Nav */
+    nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;gap:12px;flex-wrap:wrap}
+    .logo{display:flex;align-items:center;gap:10px;text-decoration:none}
+    .logo-icon{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+      display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 0 18px var(--glow)}
+    .logo-text{font-size:1.2rem;font-weight:800;color:#fff;letter-spacing:-.4px}
+    .logo-text span{color:var(--accent)}
+    .nav-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .nav-link{font-size:0.78rem;font-weight:500;color:var(--t2);text-decoration:none;
+      padding:6px 12px;border:1px solid var(--border-s);border-radius:8px;
+      transition:all .18s;white-space:nowrap}
+    .nav-link:hover{color:var(--text);border-color:var(--accent);background:var(--soft)}
+    .acc-chip{display:flex;align-items:center;gap:8px;background:var(--surface);
+      border:1px solid var(--border-s);border-radius:40px;padding:5px 12px 5px 5px;
+      text-decoration:none;transition:all .18s}
+    .acc-chip:hover{border-color:var(--accent)}
+    .chip-av{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));
+      display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:700;color:#fff}
+    .chip-av.empty{background:var(--surface3);border:1px solid var(--border);color:var(--muted)}
+    .chip-name{font-size:.78rem;font-weight:600;color:var(--text)}
+    .chip-sub{font-size:.68rem;color:var(--t2)}
+
+    /* Daily badge */
+    .daily-bar{display:flex;align-items:center;justify-content:space-between;
+      background:var(--surface);border:1px solid var(--border-s);border-radius:10px;
+      padding:10px 14px;margin-bottom:16px;gap:12px;flex-wrap:wrap}
+    .daily-info{display:flex;align-items:center;gap:8px}
+    .daily-label{font-size:.75rem;color:var(--t2)}
+    .daily-count{font-size:.85rem;font-weight:700;color:var(--text)}
+    .daily-pct{font-size:.72rem;color:var(--muted)}
+    .pbar{flex:1;min-width:120px;height:4px;background:var(--border-s);border-radius:4px;overflow:hidden}
+    .pbar-fill{height:100%;border-radius:4px;background:var(--accent);transition:width .4s}
+    .pbar-fill.warn{background:var(--warn)}
+    .pbar-fill.danger{background:var(--err)}
+
+    /* Retry banner */
+    .retry-banner{background:rgba(251,113,133,0.06);border:1px solid rgba(251,113,133,0.2);
+      border-radius:10px;padding:11px 14px;margin-bottom:14px;
+      display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+    .retry-text{font-size:.82rem;color:var(--err)}
+    .btn-retry{font-size:.77rem;font-weight:600;padding:5px 12px;border-radius:7px;
+      background:rgba(251,113,133,0.1);border:1px solid rgba(251,113,133,0.3);
+      color:var(--err);cursor:pointer;font-family:'Inter',sans-serif;transition:all .18s}
+    .btn-retry:hover{background:rgba(251,113,133,0.2)}
+
+    /* Card */
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:20px;
+      padding:24px;box-shadow:0 0 0 1px rgba(123,111,255,.04),0 20px 60px rgba(0,0,0,.5),
+        inset 0 1px 0 rgba(255,255,255,.03)}
+
+    /* Toolbar */
+    .toolbar{display:flex;align-items:center;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+    .tb-label{font-size:.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;
+      letter-spacing:.08em;margin-right:4px}
+    select{background:var(--surface2);border:1px solid var(--border-s);border-radius:8px;
+      color:var(--text);font-family:'Inter',sans-serif;font-size:.82rem;
+      padding:6px 10px;outline:none;cursor:pointer;transition:border-color .18s}
+    select:focus{border-color:var(--accent)}
+    .tb-sep{width:1px;height:20px;background:var(--border-s)}
+    .btn-sm-tool{font-size:.77rem;font-weight:500;padding:6px 11px;border-radius:7px;
+      background:var(--surface2);border:1px solid var(--border-s);color:var(--t2);
+      cursor:pointer;font-family:'Inter',sans-serif;transition:all .18s;white-space:nowrap}
+    .btn-sm-tool:hover{border-color:var(--accent);color:var(--accent);background:var(--soft)}
+    .file-input{display:none}
+
+    /* Fields */
+    .fields{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}
+    @media(max-width:580px){.fields{grid-template-columns:1fr;gap:12px}
+      .card{padding:18px 14px;border-radius:14px}body{padding-top:20px}}
+    .form-group{display:flex;flex-direction:column}
+    .form-label{display:flex;align-items:center;gap:6px;font-size:.72rem;font-weight:700;
+      color:var(--t2);text-transform:uppercase;letter-spacing:.1em;margin-bottom:8px}
+    .ldot{width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px var(--glow)}
+    textarea{flex:1;width:100%;min-height:160px;background:var(--surface2);
+      border:1px solid var(--border);border-radius:11px;color:var(--text);
+      font-family:'Inter',sans-serif;font-size:.9rem;padding:12px 14px;
+      resize:vertical;outline:none;line-height:1.65;transition:border-color .2s,box-shadow .2s}
+    @media(max-width:580px){textarea{min-height:110px;font-size:16px}}
+    textarea::placeholder{color:var(--muted)}
+    textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+    .counter{font-size:.7rem;color:var(--muted);text-align:right;margin-top:5px}
+    .dup-warn{font-size:.72rem;color:var(--warn);margin-top:4px;display:none}
+
+    /* Controls row */
+    .controls-row{display:flex;align-items:center;gap:14px;margin-bottom:18px;flex-wrap:wrap}
+    .delay-group{display:flex;align-items:center;gap:8px;flex:1;min-width:200px}
+    .delay-label{font-size:.75rem;font-weight:600;color:var(--t2);white-space:nowrap}
+    input[type=range]{flex:1;accent-color:var(--accent);cursor:pointer;height:4px}
+    .delay-val{font-size:.8rem;font-weight:700;color:var(--accent);min-width:32px;text-align:right}
+
+    /* Divider */
+    .divider{height:1px;background:var(--border);margin:16px 0}
+
+    /* Send button */
+    .btn-row{display:flex;gap:10px}
+    .btn-send{position:relative;flex:1;padding:14px;
+      background:linear-gradient(135deg,#7B6FFF,#5a52e0);color:#fff;border:none;
+      border-radius:12px;font-family:'Inter',sans-serif;font-size:.93rem;font-weight:700;
+      cursor:pointer;letter-spacing:.02em;box-shadow:0 4px 22px var(--glow);
+      transition:transform .15s,box-shadow .15s;overflow:hidden;
+      -webkit-tap-highlight-color:transparent}
+    .btn-send::after{content:'';position:absolute;inset:0;border-radius:inherit;
+      background:linear-gradient(135deg,rgba(255,255,255,.1),transparent);pointer-events:none}
+    .btn-send:hover{transform:translateY(-1px);box-shadow:0 8px 30px var(--glow)}
+    .btn-send:active{transform:scale(.985)}
+    .btn-send:disabled{background:var(--surface3);color:var(--muted);box-shadow:none;transform:none;cursor:not-allowed}
+    .btn-stop{padding:14px 18px;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.3);
+      color:var(--err);border-radius:12px;font-family:'Inter',sans-serif;font-size:.88rem;
+      font-weight:600;cursor:pointer;transition:all .18s;white-space:nowrap;display:none}
+    .btn-stop:hover{background:rgba(251,113,133,.2)}
+    .btn-inner{display:flex;align-items:center;justify-content:center;gap:8px}
+    .spinner{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.25);
+      border-top-color:#fff;animation:spin .65s linear infinite;display:none;flex-shrink:0}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    /* Progress bar */
+    .progress-wrap{margin-top:14px;display:none}
+    .progress-top{display:flex;justify-content:space-between;margin-bottom:6px}
+    .progress-label{font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.08em}
+    .progress-num{font-size:.72rem;color:var(--muted)}
+    .progress-bar{height:5px;background:var(--border-s);border-radius:5px;overflow:hidden}
+    .progress-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));
+      border-radius:5px;transition:width .4s;width:0%}
+
+    /* Error */
+    .error-msg{margin-top:12px;padding:11px 14px;border-radius:10px;display:none;
+      background:rgba(251,113,133,.07);border:1px solid rgba(251,113,133,.2);
+      color:var(--err);font-size:.83rem;line-height:1.5}
+    .warn-msg{margin-top:12px;padding:11px 14px;border-radius:10px;display:none;
+      background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.2);
+      color:var(--warn);font-size:.83rem;line-height:1.5}
+    .warn-actions{display:flex;gap:8px;margin-top:8px}
+    .btn-warn{font-size:.77rem;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;
+      font-family:'Inter',sans-serif;transition:all .18s;border:1px solid}
+    .btn-warn.confirm{background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.3);color:var(--warn)}
+    .btn-warn.cancel{background:transparent;border-color:var(--border-s);color:var(--muted)}
+
+    /* Log */
+    .log-wrap{margin-top:18px;display:none}
+    .log-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+    .log-title{font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.1em}
+    .badge{display:flex;align-items:center;gap:5px;font-size:.7rem;font-weight:600;
+      padding:3px 9px;border-radius:20px}
+    .badge.running{background:rgba(123,111,255,.1);color:var(--accent);border:1px solid rgba(123,111,255,.25)}
+    .badge.done{background:rgba(52,211,153,.08);color:var(--ok);border:1px solid rgba(52,211,153,.2)}
+    .pdot{width:6px;height:6px;border-radius:50%;background:currentColor;
+      animation:pd 1.3s ease-in-out infinite}
+    @keyframes pd{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.6)}}
+    #log-box{background:var(--surface2);border:1px solid var(--border);border-radius:11px;
+      padding:13px 15px;height:200px;overflow-y:auto;font-family:'Courier New',monospace;
+      font-size:.79rem;white-space:pre-wrap;line-height:1.75;color:#b0b0d0;
+      scrollbar-width:thin;scrollbar-color:var(--border) transparent;-webkit-overflow-scrolling:touch}
+    #log-box::-webkit-scrollbar{width:3px}
+    #log-box::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+    @media(max-width:580px){#log-box{height:150px;font-size:.74rem}}
+
+    /* Footer */
+    .footer{text-align:center;margin-top:20px;font-size:.7rem;color:var(--muted)}
+
+    /* Modal */
+    .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);
+      display:none;align-items:center;justify-content:center;z-index:100;padding:16px}
+    .modal-overlay.open{display:flex}
+    .modal{background:var(--surface);border:1px solid var(--border-s);border-radius:16px;
+      padding:24px;width:100%;max-width:480px;max-height:90vh;overflow-y:auto}
+    .modal-title{font-size:1rem;font-weight:700;margin-bottom:18px}
+    .modal-close{float:right;background:none;border:none;color:var(--muted);
+      font-size:1.2rem;cursor:pointer;line-height:1}
+    .input-group{margin-bottom:14px}
+    .input-label{display:block;font-size:.7rem;font-weight:700;color:var(--t2);
+      text-transform:uppercase;letter-spacing:.09em;margin-bottom:7px}
+    input[type=text]{width:100%;background:var(--surface2);border:1px solid var(--border);
+      border-radius:9px;color:var(--text);font-family:'Inter',sans-serif;
+      font-size:.9rem;padding:11px 13px;outline:none;transition:border-color .2s,box-shadow .2s}
+    input[type=text]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+    input[type=text]::placeholder{color:var(--muted)}
+    .modal textarea{min-height:100px;resize:vertical}
+    .btn-primary{width:100%;padding:12px;background:linear-gradient(135deg,#7B6FFF,#5a52e0);
+      color:#fff;border:none;border-radius:9px;font-family:'Inter',sans-serif;
+      font-size:.9rem;font-weight:700;cursor:pointer;box-shadow:0 4px 16px var(--glow);
+      transition:all .18s}
+    .btn-primary:hover{transform:translateY(-1px);box-shadow:0 8px 22px var(--glow)}
+    .btn-primary:disabled{background:var(--surface3);color:var(--muted);box-shadow:none;transform:none;cursor:not-allowed}
+
+    /* Template list in modal */
+    .tpl-list{display:flex;flex-direction:column;gap:7px;margin-bottom:14px;max-height:220px;overflow-y:auto}
+    .tpl-item{display:flex;align-items:center;gap:10px;background:var(--surface2);
+      border:1px solid var(--border);border-radius:9px;padding:10px 12px;cursor:pointer;
+      transition:border-color .18s}
+    .tpl-item:hover{border-color:var(--accent)}
+    .tpl-name{font-size:.85rem;font-weight:600;flex:1}
+    .tpl-preview{font-size:.75rem;color:var(--t2);flex:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .tpl-del{font-size:.7rem;color:var(--muted);cursor:pointer;padding:3px 7px;
+      border-radius:5px;border:1px solid var(--border);background:transparent;
+      font-family:'Inter',sans-serif;transition:all .18s}
+    .tpl-del:hover{border-color:var(--err);color:var(--err)}
+
+    /* Tooltips */
+    .tip{position:relative;display:inline-flex;align-items:center;justify-content:center;
+      width:15px;height:15px;border-radius:50%;border:1px solid var(--border-s);
+      font-size:.6rem;font-weight:700;color:var(--muted);cursor:default;flex-shrink:0;
+      margin-left:4px;transition:border-color .15s,color .15s}
+    .tip:hover{border-color:var(--accent);color:var(--accent)}
+    .tip::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 8px);left:50%;
+      transform:translateX(-50%);background:#1a1a2e;border:1px solid var(--border-s);
+      border-radius:8px;padding:8px 11px;font-size:.75rem;font-weight:400;color:var(--text);
+      white-space:normal;width:220px;line-height:1.5;pointer-events:none;
+      opacity:0;transition:opacity .15s;z-index:200;text-transform:none;letter-spacing:0;
+      box-shadow:0 8px 24px rgba(0,0,0,.5)}
+    .tip::before{content:'';position:absolute;bottom:calc(100% + 2px);left:50%;
+      transform:translateX(-50%);border:5px solid transparent;
+      border-top-color:#1a1a2e;pointer-events:none;opacity:0;transition:opacity .15s}
+    .tip:hover::after,.tip:hover::before{opacity:1}
+    @media(max-width:580px){.tip::after{width:180px;left:auto;right:0;transform:none}}
+  {% endraw %}
+  </style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- Nav -->
+  <nav>
+    <a href="/" class="logo">
+      <div class="logo-icon">⚡</div>
+      <div class="logo-text">Pulse<span>Update</span></div>
+    </a>
+    <div class="nav-right">
+      <a href="/history" class="nav-link" title="View all messages you have sent — who you sent to, the status, and when">📋 History</a>
+      <a href="/schedule" class="nav-link" title="Set a future date and time to send a message automatically without you being online">🕐 Schedule</a>      <a href="/accounts" class="acc-chip">
+        {% if active_acc %}
+          <div class="chip-av">{{ active_acc.name[0].upper() }}</div>
+          <div><div class="chip-name">{{ active_acc.name }}</div><div class="chip-sub">+{{ active_acc.phone }}</div></div>
+        {% else %}
+          <div class="chip-av empty">?</div>
+          <div><div class="chip-name">No account</div><div class="chip-sub">Click to add</div></div>
+        {% endif %}
+      </a>
+    </div>
+  </nav>
+
+  <!-- Daily counter bar -->
+  {% if active_acc %}
+  {% set pct = (daily_count / daily_limit * 100) | int %}
+  <div class="daily-bar">
+    <div class="daily-info">
+      <span class="daily-label">Today's sends:</span>
+      <span class="daily-count">{{ daily_count }}</span>
+      <span class="daily-pct">/ {{ daily_limit }} recommended</span>
+      <span class="tip" data-tip="Tracks how many messages this account has sent today. Telegram may limit or ban accounts that send too many messages in a short time. We recommend staying under {{ daily_limit }} per day.">?</span>
+    </div>
+    <div class="pbar" style="flex:1;min-width:80px">
+      <div class="pbar-fill {% if pct >= 100 %}danger{% elif pct >= 70 %}warn{% endif %}" style="width:{{ [pct,100]|min }}%"></div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Retry banner -->
+  {% if failed_targets %}
+  <div class="retry-banner">
+    <div class="retry-text">
+      {{ failed_targets|length }} target(s) failed last time
+      <span class="tip" data-tip="These are targets that failed in your last send job — usually because of privacy settings or invalid usernames. Click 'Retry Failed' to load them into the targets box and try again.">?</span>
+    </div>
+    <button class="btn-retry" onclick="loadFailed()">↩ Retry Failed</button>
+  </div>
+  {% endif %}
+
+  <!-- Main card -->
+  <div class="card">
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <span class="tb-label">Load:</span>
+      {% if templates %}
+      <select id="tpl-select" onchange="loadTemplate()">
+        <option value="">— Template —</option>
+        {% for t in templates %}<option value="{{ t.body | e }}">{{ t.name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      {% if lists %}
+      <select id="list-select" onchange="loadList()">
+        <option value="">— Contact List —</option>
+        {% for l in lists %}<option value="{{ l.members | join('\n') | e }}">{{ l.name }} ({{ l.members|length }})</option>{% endfor %}
+      </select>
+      {% endif %}
+      <div class="tb-sep"></div>
+      <button class="btn-sm-tool" onclick="document.getElementById('file-import').click()" title="Upload a .txt or .csv file containing usernames or chat IDs — one per line. Saves you from typing them manually.">📎 Import File</button>
+      <input type="file" id="file-import" class="file-input" accept=".txt,.csv" onchange="importFile(this)"/>
+      <span class="tip" data-tip="Upload a .txt or .csv file with usernames or chat IDs — one per line. The targets box will be filled automatically. Saves you from typing them manually.">?</span>
+      <button class="btn-sm-tool" onclick="openModal('tpl-modal')" title="Save messages you send often as templates so you can load them instantly instead of retyping.">📝 Templates</button>
+      <span class="tip" data-tip="Save messages you send often as reusable templates. Next time, just pick the template from the dropdown and it loads into the message box instantly.">?</span>
+      <button class="btn-sm-tool" onclick="openModal('list-modal')" title="Save groups of targets (e.g. 'VIP Clients') so you can load them all at once instead of pasting them every time.">👥 Lists</button>
+      <span class="tip" data-tip="Save groups of targets under a name (e.g. 'Nigeria Users'). Next time, pick the list from the dropdown and all the usernames load automatically — no pasting needed.">?</span>    </div>
+
+    <div class="fields">
+      <div class="form-group">
+        <div class="form-label"><span class="ldot"></span>Targets
+          <span class="tip" data-tip="Enter one Telegram username (@username) or numeric chat ID per line. Lines starting with # are ignored as comments. The bot will send your message to each target one by one.">?</span>
+        </div>
+        <textarea id="targets" placeholder="@username&#10;@another_person&#10;123456789&#10;# comments are ignored" oninput="onTargetsChange()"></textarea>
+        <div class="counter" id="target-count">0 targets</div>
+        <div class="dup-warn" id="dup-warn"></div>
+      </div>
+      <div class="form-group">
+        <div class="form-label"><span class="ldot"></span>Message
+          <span class="tip" data-tip="The message that will be sent to every target. You can type it here directly, or load a saved template from the toolbar above.">?</span>
+        </div>
+        <textarea id="message" placeholder="Type your message here..." oninput="countChars()"></textarea>
+        <div class="counter" id="char-count">0 characters</div>
+      </div>
+    </div>
+
+    <!-- Delay control -->
+    <div class="controls-row">
+      <div class="delay-group">
+        <span class="delay-label">Delay between sends:</span>
+        <input type="range" id="delay-slider" min="5" max="120" value="20" oninput="document.getElementById('delay-val').textContent=this.value+'s'"/>
+        <span class="delay-val" id="delay-val">20s</span>
+        <span class="tip" data-tip="How many seconds to wait between each message. A higher delay looks more natural and reduces the risk of Telegram flagging your account. Recommended: 20s or more. Minimum: 5s.">?</span>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="btn-row">
+      <button class="btn-send" id="send-btn" onclick="startSend()">
+        <div class="btn-inner">
+          <div class="spinner" id="spinner"></div>
+          <span id="btn-text">Send Messages</span>
+        </div>
+      </button>
+      <button class="btn-stop" id="stop-btn" onclick="stopSend()">⛔ Stop</button>
+    </div>
+
+    <div class="warn-msg" id="warn-msg">
+      <span id="warn-text"></span>
+      <div class="warn-actions">
+        <button class="btn-warn confirm" onclick="confirmSend()">Send anyway</button>
+        <button class="btn-warn cancel" onclick="document.getElementById('warn-msg').style.display='none'">Cancel</button>
+      </div>
+    </div>
+    <div class="error-msg" id="error"></div>
+
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-top">
+        <span class="progress-label">Progress</span>
+        <span class="progress-num" id="progress-num">0 / 0</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+    </div>
+
+    <div class="log-wrap" id="log-wrap">
+      <div class="log-header">
+        <div class="log-title">Live Output</div>
+        <div class="badge running" id="status-badge">
+          <div class="pdot"></div>
+          <span id="status-text">Sending</span>
+        </div>
+      </div>
+      <div id="log-box"></div>
+    </div>
+  </div>
+  <div class="footer">PulseUpdate &nbsp;·&nbsp; Telegram Bulk Sender</div>
+</div>
+
+<!-- Templates modal -->
+<div class="modal-overlay" id="tpl-modal">
+  <div class="modal">
+    <div class="modal-title">📝 Message Templates <button class="modal-close" onclick="closeModal('tpl-modal')">×</button></div>
+    <div class="tpl-list" id="tpl-list">
+      {% for t in templates %}
+      <div class="tpl-item" onclick="useTpl('{{ t.body | replace("'", "\\'") | replace('\n', '\\n') }}')">
+        <div class="tpl-name">{{ t.name }}</div>
+        <div class="tpl-preview">{{ t.body[:60] }}{% if t.body|length > 60 %}…{% endif %}</div>
+        <button class="tpl-del" onclick="event.stopPropagation();delTpl({{ t.id }},this)">✕</button>
+      </div>
+      {% else %}
+      <div style="color:var(--muted);font-size:.84rem;padding:8px 0">No templates yet.</div>
+      {% endfor %}
+    </div>
+    <div class="input-group">
+      <label class="input-label">Template Name</label>
+      <input type="text" id="tpl-name" placeholder="e.g. Welcome Message"/>
+    </div>
+    <div class="input-group">
+      <label class="input-label">Message Body</label>
+      <textarea id="tpl-body" placeholder="Type the template message..."></textarea>
+    </div>
+    <button class="btn-primary" onclick="saveTpl()">Save Template</button>
+  </div>
+</div>
+
+<!-- Contact lists modal -->
+<div class="modal-overlay" id="list-modal">
+  <div class="modal">
+    <div class="modal-title">👥 Contact Lists <button class="modal-close" onclick="closeModal('list-modal')">×</button></div>
+    <div class="tpl-list" id="list-items">
+      {% for l in lists %}
+      <div class="tpl-item" onclick="useList('{{ l.members | join('\\n') | replace("'", "\\'") }}')">
+        <div class="tpl-name">{{ l.name }}</div>
+        <div class="tpl-preview">{{ l.members|length }} targets</div>
+        <button class="tpl-del" onclick="event.stopPropagation();delList({{ l.id }},this)">✕</button>
+      </div>
+      {% else %}
+      <div style="color:var(--muted);font-size:.84rem;padding:8px 0">No lists yet.</div>
+      {% endfor %}
+    </div>
+    <div class="input-group">
+      <label class="input-label">List Name</label>
+      <input type="text" id="list-name" placeholder="e.g. Nigeria Users"/>
+    </div>
+    <div class="input-group">
+      <label class="input-label">Targets (one per line)</label>
+      <textarea id="list-targets" placeholder="@username&#10;123456789"></textarea>
+    </div>
+    <button class="btn-primary" onclick="saveList()">Save List</button>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let polling = null;
+  let pendingTargets = null, pendingMessage = null, pendingForce = false;
+
+  const $ = id => document.getElementById(id);
+
+  // ── Counters & dupe check ──────────────────────────────────────────────────
+  function onTargetsChange() {
+    const lines = $("targets").value.split("\n").filter(l => l.trim() && !l.trim().startsWith("#"));
+    $("target-count").textContent = `${lines.length} target${lines.length !== 1 ? "s" : ""}`;
+    // Duplicate check
+    const seen = new Set(), dupes = [];
+    for (const l of lines) { if (seen.has(l)) dupes.push(l); seen.add(l); }
+    const dw = $("dup-warn");
+    if (dupes.length) { dw.textContent = `⚠ Duplicates: ${dupes.join(", ")}`; dw.style.display = "block"; }
+    else dw.style.display = "none";
+  }
+
+  function countChars() {
+    const n = $("message").value.length;
+    $("char-count").textContent = `${n} character${n !== 1 ? "s" : ""}`;
+  }
+
+  // ── Load failed ────────────────────────────────────────────────────────────
+  function loadFailed() {
+    const failed = {{ failed_targets | tojson }};
+    $("targets").value = failed.join("\n");
+    onTargetsChange();
+  }
+
+  // ── Templates ──────────────────────────────────────────────────────────────
+  function loadTemplate() {
+    const v = $("tpl-select").value;
+    if (v) { $("message").value = v; countChars(); $("tpl-select").value = ""; }
+  }
+
+  function useTpl(body) {
+    $("message").value = body.replace(/\\n/g, "\n");
+    countChars(); closeModal("tpl-modal");
+  }
+
+  async function saveTpl() {
+    const name = $("tpl-name").value.trim();
+    const body = $("tpl-body").value.trim();
+    if (!name || !body) return;
+    await fetch("/templates", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name,body}) });
+    location.reload();
+  }
+
+  async function delTpl(id, btn) {
+    const res = await fetch(`/templates/${id}`, { method:"DELETE" });
+    if (res.ok) btn.closest(".tpl-item").remove();
+  }
+
+  // ── Contact lists ──────────────────────────────────────────────────────────
+  function loadList() {
+    const v = $("list-select").value;
+    if (v) { $("targets").value = v.replace(/\\n/g, "\n"); onTargetsChange(); $("list-select").value = ""; }
+  }
+
+  function useList(members) {
+    $("targets").value = members.replace(/\\n/g, "\n");
+    onTargetsChange(); closeModal("list-modal");
+  }
+
+  async function saveList() {
+    const name = $("list-name").value.trim();
+    const raw  = $("list-targets").value;
+    const targets = raw.split("\n").filter(l => l.trim() && !l.trim().startsWith("#")).map(l => l.trim());
+    if (!name || !targets.length) return;
+    await fetch("/lists", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name,targets}) });
+    location.reload();
+  }
+
+  async function delList(id, btn) {
+    const res = await fetch(`/lists/${id}`, { method:"DELETE" });
+    if (res.ok) btn.closest(".tpl-item").remove();
+  }
+
+  // ── File import ────────────────────────────────────────────────────────────
+  async function importFile(input) {
+    const file = input.files[0]; if (!file) return;
+    const fd = new FormData(); fd.append("file", file);
+    const res  = await fetch("/import", { method:"POST", body:fd });
+    const data = await res.json();
+    if (data.targets) {
+      $("targets").value = data.targets.join("\n");
+      onTargetsChange();
+    }
+    input.value = "";
+  }
+
+  // ── Modals ─────────────────────────────────────────────────────────────────
+  function openModal(id)  { $(id).classList.add("open"); }
+  function closeModal(id) { $(id).classList.remove("open"); }
+  document.querySelectorAll(".modal-overlay").forEach(m => {
+    m.addEventListener("click", e => { if (e.target === m) m.classList.remove("open"); });
+  });
+
+  // ── Send ───────────────────────────────────────────────────────────────────
+  async function startSend(force = false) {
+    const targets = $("targets").value;
+    const message = $("message").value;
+    const delay   = parseInt($("delay-slider").value);
+    pendingTargets = targets; pendingMessage = message; pendingForce = force;
+
+    $("error").style.display = "none";
+    $("warn-msg").style.display = "none";
+    $("send-btn").disabled = true;
+    $("spinner").style.display = "block";
+    $("btn-text").textContent = "Sending…";
+    $("stop-btn").style.display = "block";
+    $("log-wrap").style.display = "block";
+    $("log-box").textContent = "";
+    $("progress-wrap").style.display = "block";
+    $("progress-fill").style.width = "0%";
+    $("progress-num").textContent = "0 / 0";
+    $("status-badge").className = "badge running";
+    $("status-text").textContent = "Sending";
+
+    let res, data;
+    try {
+      res  = await fetch("/send", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ targets, message, delay, force }),
+      });
+      data = await res.json();
+    } catch (err) {
+      $("error").textContent = "Network error — is the server running? (" + err.message + ")";
+      $("error").style.display = "block";
+      resetSendUI(); return;
+    }
+
+    if (res.status === 200 && data.warning) {
+      resetSendUI();
+      if (data.daily_limit_hit) {
+        $("warn-text").textContent = data.warning;
+        $("warn-msg").style.display = "block";
+      } else {
+        // Duplicates removed — update textarea and re-send with clean list
+        $("targets").value = data.targets.join("\n");
+        onTargetsChange();
+        startSend(false);
+      }
+      return;
+    }
+
+    if (!res.ok) {
+      $("error").textContent = data.error || "Something went wrong.";
+      $("error").style.display = "block";
+      resetSendUI(); return;
+    }
+
+    polling = setInterval(async () => {
+      try {
+        const s = await fetch("/status").then(r => r.json());
+        $("log-box").textContent = s.log.join("\n");
+        $("log-box").scrollTop = $("log-box").scrollHeight;
+
+        if (s.total > 0) {
+          const pct = Math.round(s.current / s.total * 100);
+          $("progress-fill").style.width = pct + "%";
+          $("progress-num").textContent = `${s.current} / ${s.total}`;
+        }
+
+        if (s.done) {
+          clearInterval(polling); polling = null;
+          resetSendUI();
+          $("status-badge").className = "badge done";
+          $("status-text").textContent = "Done";
+          $("progress-fill").style.width = "100%";
+        }
+      } catch (err) { /* server temporarily unreachable, keep polling */ }
+    }, 1000);
+  }
+
+  function resetSendUI() {
+    $("send-btn").disabled = false;
+    $("spinner").style.display = "none";
+    $("btn-text").textContent = "Send Messages";
+    $("stop-btn").style.display = "none";
+  }
+
+  function confirmSend() {
+    $("warn-msg").style.display = "none";
+    // Use the captured pending values, not whatever is currently in the textarea
+    $("targets").value = pendingTargets;
+    $("message").value = pendingMessage;
+    startSend(true);
+  }
+
+  async function stopSend() {
+    await fetch("/stop", { method:"POST" });
+    $("stop-btn").textContent = "Stopping…";
+  }
+
+  // Clear polling if page is closed while a job is running
+  window.addEventListener("beforeunload", () => { if (polling) clearInterval(polling); });
+</script>
+</body>
+</html>

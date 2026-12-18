@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: pulseupdate
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120
+    envVars:
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: DATA_DIR
+        value: /data
+
+disks:
+  - name: pulseupdate-data
+    mountPath: /data
+    sizeGB: 1
