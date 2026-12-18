@@ -45,6 +45,18 @@ def run_coro(coro):
     future = asyncio.run_coroutine_threadsafe(coro, _loop)
     return future.result(timeout=120)
 
+
+def make_client(session_str="") -> TelegramClient:
+    """Create a Telethon client with settings optimised for hosted environments."""
+    return TelegramClient(
+        StringSession(session_str),
+        API_ID,
+        API_HASH,
+        connection_retries=3,
+        retry_delay=2,
+        timeout=30,
+    )
+
 # ── Thread safety ─────────────────────────────────────────────────────────────
 _send_lock = threading.Lock()
 
@@ -129,7 +141,7 @@ async def run_sender(targets: list[str], message: str, session: str,
         print(msg)
 
     try:
-        async with TelegramClient(StringSession(session), API_ID, API_HASH) as client:
+        async with make_client(session) as client:
             me = await client.get_me()
             log(f"Sending as: {me.first_name} (+{me.phone})")
             log(f"Total targets: {len(targets)}  |  Delay: {delay}s\n")
@@ -446,7 +458,7 @@ def check_account(acc_id):
         return jsonify({"error": "Account not found."}), 404
 
     async def do_check():
-        client = TelegramClient(StringSession(acc["session"]), API_ID, API_HASH)
+        client = make_client(acc["session"])
         try:
             await client.connect()
             me = await client.get_me()
@@ -510,7 +522,7 @@ def send_code():
 
     async def do_send():
         try:
-            client = TelegramClient(StringSession(), API_ID, API_HASH)
+            client = make_client()
             await client.connect()
             result = await client.send_code_request(phone)
             pending_login["client"]          = client
