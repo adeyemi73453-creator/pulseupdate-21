@@ -495,6 +495,9 @@ def remove_account():
 
 
 # ── Login flow ────────────────────────────────────────────────────────────────
+# Login state also tracks async progress so the UI can poll instead of waiting
+login_status = {"state": "idle", "error": None}  # states: idle/sending/ready/verifying/done/error
+
 
 @app.route("/accounts/send-code", methods=["POST"])
 def send_code():
@@ -502,23 +505,31 @@ def send_code():
     if not phone:
         return jsonify({"error": "Phone number is required."}), 400
 
+    login_status["state"] = "sending"
+    login_status["error"] = None
+
     async def do_send():
-        client = TelegramClient(StringSession(), API_ID, API_HASH)
-        await client.connect()
         try:
+            client = TelegramClient(StringSession(), API_ID, API_HASH)
+            await client.connect()
             result = await client.send_code_request(phone)
             pending_login["client"]          = client
             pending_login["phone"]           = phone
             pending_login["phone_code_hash"] = result.phone_code_hash
-        except Exception:
-            await client.disconnect()
-            raise
+            login_status["state"] = "ready"
+        except Exception as e:
+            login_status["state"] = "error"
+            login_status["error"] = str(e)
+            try: await client.disconnect()
+            except: pass
 
-    try:
-        run_coro(do_send())
-        return jsonify({"status": "code_sent"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    asyncio.run_coroutine_threadsafe(do_send(), _loop)
+    return jsonify({"status": "sending"})
+
+
+@app.route("/accounts/login-status")
+def login_status_route():
+    return jsonify(login_status)
 
 
 @app.route("/accounts/verify-code", methods=["POST"])
@@ -551,6 +562,7 @@ def verify_code():
             data["active"] = acc_id
         save_accounts(data)
         pending_login.update(client=None, phone=None, phone_code_hash=None)
+        login_status["state"] = "idle"
         return jsonify({"status": "ok", "name": display_name, "phone": phone_num})
     except errors.SessionPasswordNeededError:
         return jsonify({"error": "2FA_REQUIRED"}), 400
@@ -586,6 +598,7 @@ def verify_2fa():
             data["active"] = acc_id
         save_accounts(data)
         pending_login.update(client=None, phone=None, phone_code_hash=None)
+        login_status["state"] = "idle"
         return jsonify({"status": "ok", "name": display_name, "phone": phone_num})
     except Exception as e:
         return jsonify({"error": str(e)}), 400

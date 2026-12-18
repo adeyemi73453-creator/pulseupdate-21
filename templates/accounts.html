@@ -363,15 +363,33 @@
       hideMsg("msg-phone");
       if (!phone) { showMsg("msg-phone", "Enter a phone number.", "error"); return; }
       btn.disabled = true; btn.textContent = "Sending…";
-      const res  = await fetch("/accounts/send-code", {
+
+      // Fire and forget — server kicks off async Telegram request
+      const res = await fetch("/accounts/send-code", {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({ phone })
       });
-      const data = await res.json();
-      btn.disabled = false; btn.textContent = "Send Code";
-      if (!res.ok) { showMsg("msg-phone", data.error, "error"); return; }
-      showMsg("msg-phone", "✅ Code sent — check your Telegram app.", "success");
-      setTimeout(() => { goStep("code"); setStepUI(2); }, 900);
+      if (!res.ok) {
+        const data = await res.json();
+        showMsg("msg-phone", data.error || "Failed.", "error");
+        btn.disabled = false; btn.textContent = "Send Code"; return;
+      }
+
+      // Poll until ready or error
+      showMsg("msg-phone", "⏳ Connecting to Telegram…", "success");
+      const poll = setInterval(async () => {
+        const s = await fetch("/accounts/login-status").then(r => r.json());
+        if (s.state === "ready") {
+          clearInterval(poll);
+          btn.disabled = false; btn.textContent = "Send Code";
+          showMsg("msg-phone", "✅ Code sent — check your Telegram app.", "success");
+          setTimeout(() => { goStep("code"); setStepUI(2); }, 900);
+        } else if (s.state === "error") {
+          clearInterval(poll);
+          btn.disabled = false; btn.textContent = "Send Code";
+          showMsg("msg-phone", s.error || "Failed to send code.", "error");
+        }
+      }, 1500);
     }
 
     async function verifyCode() {
