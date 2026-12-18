@@ -26,6 +26,10 @@ DAILY_WARN_LIMIT = 150
 
 app = Flask(__name__)
 
+# Initialise DB and start scheduler at import time (Gunicorn doesn't run __main__)
+init_db()
+threading.Thread(target=scheduler_loop, daemon=True).start()
+
 # ── Thread safety ─────────────────────────────────────────────────────────────
 _send_lock = threading.Lock()
 
@@ -577,6 +581,5 @@ def from_json_filter(value):
 
 
 if __name__ == "__main__":
-    init_db()
     threading.Thread(target=scheduler_loop, daemon=True).start()
     app.run(debug=False, port=5000)
