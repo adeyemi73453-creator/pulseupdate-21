@@ -7,9 +7,9 @@ import json
 import os
 from datetime import datetime
 
-# On Render, set DATA_DIR to your persistent disk mount path (e.g. /data)
-# Locally it defaults to the current directory
-DATA_DIR = os.getenv("DATA_DIR", ".")
+# On Render free tier, use /tmp for the database (resets on restart but keeps
+# history/templates during the session). Set DATA_DIR env var for persistence.
+DATA_DIR = os.getenv("DATA_DIR", "/tmp" if os.path.exists("/tmp") else ".")
 DB_PATH  = os.path.join(DATA_DIR, "pulseupdate.db")
 
 

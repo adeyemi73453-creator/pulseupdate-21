@@ -23,8 +23,9 @@ load_dotenv()
 API_ID   = int(os.getenv("API_ID"))
 API_HASH = os.getenv("API_HASH")
 
-DATA_DIR         = os.getenv("DATA_DIR", ".")
-ACCOUNTS_FILE    = os.path.join(DATA_DIR, "accounts.json")
+# On Render free tier there's no persistent disk, so we store accounts in an
+# environment variable (ACCOUNTS_JSON). Locally we fall back to a JSON file.
+ACCOUNTS_FILE    = os.getenv("DATA_DIR", ".") and None  # not used directly
 DAILY_WARN_LIMIT = 150
 
 app = Flask(__name__)
@@ -45,19 +46,52 @@ job = {
     "stop_flag": False,
 }
 
+# ── In-memory accounts store (synced to env var on Render) ───────────────────
+# We keep accounts in memory and persist them to a local file when available.
+# On Render, the initial value is loaded from the ACCOUNTS_JSON env var.
+_accounts_cache: dict | None = None
+_ACCOUNTS_FILE = os.path.join(os.getenv("DATA_DIR", "."), "accounts.json")
 
-# ── Account helpers ───────────────────────────────────────────────────────────
 
 def load_accounts() -> dict:
-    if not os.path.exists(ACCOUNTS_FILE):
-        return {"active": None, "accounts": []}
-    with open(ACCOUNTS_FILE, encoding="utf-8") as f:
-        return json.load(f)
+    global _accounts_cache
+    if _accounts_cache is not None:
+        return _accounts_cache
+
+    # Try local file first
+    if os.path.exists(_ACCOUNTS_FILE):
+        try:
+            with open(_ACCOUNTS_FILE, encoding="utf-8") as f:
+                _accounts_cache = json.load(f)
+                return _accounts_cache
+        except Exception:
+            pass
+
+    # Fall back to environment variable (Render deployment)
+    env_val = os.getenv("ACCOUNTS_JSON", "")
+    if env_val:
+        try:
+            _accounts_cache = json.loads(env_val)
+            return _accounts_cache
+        except Exception:
+            pass
+
+    _accounts_cache = {"active": None, "accounts": []}
+    return _accounts_cache
 
 
 def save_accounts(data: dict):
-    with open(ACCOUNTS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    global _accounts_cache
+    _accounts_cache = data
+    # Try to write to local file (works locally and on paid Render with disk)
+    try:
+        os.makedirs(os.path.dirname(_ACCOUNTS_FILE), exist_ok=True)
+        with open(_ACCOUNTS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except Exception:
+        pass
+    # Print the JSON so it's visible in Render logs — copy it to ACCOUNTS_JSON env var
+    print("ACCOUNTS_JSON=" + json.dumps(data, separators=(",", ":")), flush=True)
 
 
 def get_active_account():
