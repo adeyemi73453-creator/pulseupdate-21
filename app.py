@@ -1,5 +1,4 @@
 import asyncio
-import io
 import json
 import os
 import random
@@ -20,12 +19,9 @@ from db import (
 
 load_dotenv()
 
-API_ID   = int(os.getenv("API_ID"))
-API_HASH = os.getenv("API_HASH")
+API_ID   = int(os.getenv("API_ID", "0"))
+API_HASH = os.getenv("API_HASH", "")
 
-# On Render free tier there's no persistent disk, so we store accounts in an
-# environment variable (ACCOUNTS_JSON). Locally we fall back to a JSON file.
-ACCOUNTS_FILE    = os.getenv("DATA_DIR", ".") and None  # not used directly
 DAILY_WARN_LIMIT = 150
 
 app = Flask(__name__)
